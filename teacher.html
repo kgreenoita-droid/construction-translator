@@ -253,8 +253,8 @@
     <span class="bar-label" style="color:var(--accent);font-weight:700;">📁 データ管理</span>
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
       <span class="bar-label">文字起こし：</span>
-      <button class="btn-mini" onclick="downloadTranscript()">⬇ まとめて保存（講習×日付ごと）</button>
-      <button class="btn-mini" onclick="clearTranscripts()">🗑 全消去</button>
+      <button class="btn-mini" onclick="downloadTranscript()">⬇ ダウンロード（保存後このPCから消去）</button>
+      <button class="btn-mini" onclick="clearTranscripts()">🗑 ダウンロードせず消去</button>
       <span class="bar-label" id="tlogCount" style="color:#555;">保存中：なし</span>
     </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
@@ -803,13 +803,17 @@ function renderHistory() {
     return `<div class="hist-item ${idx===0?'latest':''}" id="hist-${item.id}"><div class="hist-head">${jaLine}${delBtn}</div>${rows}</div>`;
   }).join('');
   list.scrollTop = 0;
-  // 退避した編集を復元（入力中でも、新しい発話で消えないようにする）
-  if (editing && history.find(h => h.id === editing.id)) {
+  // 退避した編集を復元（入力中でも、新しい発話で消えないように）。ただし確定・取消のときは復元しない
+  if (editing && !closeEditOnce && history.find(h => h.id === editing.id)) {
     startEdit(editing.id);
     const ni = document.getElementById('edit-' + editing.id);
     if (ni) { ni.value = editing.value; try { ni.setSelectionRange(editing.s, editing.e); } catch(e){} }
   }
+  closeEditOnce = false;
 }
+// 確定・取消のときだけ true にして、直後の再描画で編集を開き直さないようにする
+let closeEditOnce = false;
+function cancelEdit() { closeEditOnce = true; renderHistory(); const ji = document.getElementById('jaInput'); if (ji) ji.focus(); }
 
 // 修正モードに入る
 function startEdit(id) {
@@ -823,7 +827,7 @@ function startEdit(id) {
   jaEl.innerHTML = `<input class="edit-input" id="edit-${id}" value="${esc(item.ja).replace(/"/g,'&quot;')}" onclick="event.stopPropagation()" onmousedown="event.stopPropagation()" />
     <button class="hist-edit hist-edit-reg" onclick="confirmEdit('${id}', true)">✓ 登録して再翻訳</button>
     <button class="hist-edit" onclick="confirmEdit('${id}', false)">登録せず再翻訳</button>
-    <button class="hist-edit" onclick="renderHistory()">取消</button>`;
+    <button class="hist-edit" onclick="cancelEdit()">取消</button>`;
   const inp = document.getElementById('edit-' + id);
   inp.focus();
   inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') confirmEdit(id, true); });
@@ -848,6 +852,7 @@ async function confirmEdit(id, register) {
   item.ja = newJa;
   item.translations = {};
   item.loading = true;
+  closeEditOnce = true; // 確定時は編集欄を開き直さない
   renderHistory();
   sendJa('edit', item.id, applyDict(newJa)); // 受講者ページへ修正後の日本語を配信
   // 修正後は入力欄へ自動フォーカス → そのままAqua Voiceで続けて話せる
@@ -857,8 +862,12 @@ async function confirmEdit(id, register) {
 
 // 自前の確認ポップアップ（ブラウザ標準のサイト名表示を出さない）
 function showConfirm(msgHtml, onOk) {
+  const modal = document.getElementById('confirmModal');
+  // 全画面時は全画面要素の中に移さないとポップアップが表示されないため、移動してから出す
+  const host = document.fullscreenElement || document.body;
+  if (modal.parentElement !== host) host.appendChild(modal);
   document.getElementById('confirmMsg').innerHTML = msgHtml;
-  document.getElementById('confirmModal').classList.add('show');
+  modal.classList.add('show');
   const b = document.getElementById('confirmOkBtn');
   b.onclick = () => { closeConfirm(); if (onOk) onOk(); };
 }
@@ -1127,7 +1136,12 @@ async function downloadTranscript() {
   } else {
     alert('ZIP部品の読み込み中です。少し待って再度押してください。'); return;
   }
-  const m = document.getElementById('dataMsg'); if (m) { m.textContent = `✓ ${pairs.length}ファイルを保存`; setTimeout(()=>{m.textContent='';},3000); }
+  // ダウンロード後、このPC内の文字起こしを自動で消去（ファイルには既に書き出し済み）
+  const n = pairs.length;
+  transcriptLog = {};
+  try { localStorage.setItem('teacher_tlog', JSON.stringify(transcriptLog)); } catch(e) {}
+  updateTranscriptCount();
+  const m = document.getElementById('dataMsg'); if (m) { m.textContent = `✓ ${n}ファイルを保存し、このPCのデータを消去しました`; setTimeout(()=>{m.textContent='';},4000); }
 }
 
 // 文字起こしを全消去（ダウンロード後の片付け用）
