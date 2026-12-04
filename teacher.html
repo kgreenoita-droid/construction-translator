@@ -783,6 +783,12 @@ ${langList}
 
 function renderHistory() {
   const list = document.getElementById('historyList');
+  // 編集中の入力欄があれば、内容とカーソル位置を退避（新しい発話で再描画されても消えないように）
+  let editing = null;
+  const curInp = document.querySelector('.edit-input');
+  if (curInp && curInp.id.startsWith('edit-')) {
+    editing = { id: curInp.id.slice(5), value: curInp.value, s: curInp.selectionStart, e: curInp.selectionEnd };
+  }
   if (!history.length) { list.innerHTML = '<div class="empty-msg">音声入力して話し終わると、ここに翻訳が表示されます</div>'; return; }
   const langs = LANGUAGES.filter(l => selectedLangs.has(l.code));
   list.innerHTML = history.map((item, idx) => {
@@ -797,6 +803,12 @@ function renderHistory() {
     return `<div class="hist-item ${idx===0?'latest':''}" id="hist-${item.id}"><div class="hist-head">${jaLine}${delBtn}</div>${rows}</div>`;
   }).join('');
   list.scrollTop = 0;
+  // 退避した編集を復元（入力中でも、新しい発話で消えないようにする）
+  if (editing && history.find(h => h.id === editing.id)) {
+    startEdit(editing.id);
+    const ni = document.getElementById('edit-' + editing.id);
+    if (ni) { ni.value = editing.value; try { ni.setSelectionRange(editing.s, editing.e); } catch(e){} }
+  }
 }
 
 // 修正モードに入る
