@@ -167,8 +167,11 @@ const TTS_LANG = {
 
 let ws = null;
 let roomCode = null;          // 講習コード（これが一致するメッセージだけ受け取る）
-let availableLangs = [];      // [{code,name,native,flag}]
-let selectedLang = null;      // {code,name,native,flag}
+let availableLangs = [];      // [{code,name,native,flag,pdf}]
+let selectedLang = null;      // {code,name,native,flag,pdf}
+let pdfMode = false;          // この言語にPDFがあるか
+let capOn = true;             // 字幕の表示
+let lastId = null;            // 字幕に出している発言id
 let ttsOn = true;
 let voices = [];
 const SIZES = ['m','l','xl'];
@@ -246,15 +249,43 @@ function renderChooser() {
   ).join('');
 }
 
+// Driveリンクをiframeで開ける形（/preview）に変換
+function driveEmbed(url) {
+  if (!url) return '';
+  let m = url.match(/\/d\/([^/]+)/) || url.match(/[?&]id=([^&]+)/);
+  if (m) return 'https://drive.google.com/file/d/' + m[1] + '/preview';
+  return url;
+}
+
 // ---- 言語を選ぶ（タップ＝ユーザー操作で読み上げを解禁）----
 function pickLang(i) {
   selectedLang = availableLangs[i];
   if (!selectedLang) return;
   unlockTts();
   shownIds.length = 0;
+  lastId = null;
+  pdfMode = !!(selectedLang.pdf && selectedLang.pdf.trim());
   document.getElementById('nowFlag').textContent = selectedLang.flag || '🌐';
   document.getElementById('nowNative').textContent = selectedLang.native || selectedLang.name;
-  document.getElementById('cards').innerHTML = '<div class="waiting" id="waitMsg">講師が話すと、ここに表示され、読み上げます。<br>（The translation will appear and be read aloud here.）</div>';
+
+  const pdfView = document.getElementById('pdfView');
+  const cards = document.getElementById('cards');
+  if (pdfMode) {
+    document.getElementById('pdfFrame').src = driveEmbed(selectedLang.pdf.trim());
+    document.getElementById('subJa').textContent = '';
+    document.getElementById('subTr').textContent = '講師が話すと、ここに表示され、読み上げます。';
+    document.getElementById('subbar').classList.toggle('hidden', !capOn);
+    pdfView.style.display = 'flex';
+    cards.style.display = 'none';
+    document.getElementById('capBtn').style.display = '';
+  } else {
+    document.getElementById('pdfFrame').src = '';
+    cards.innerHTML = '<div class="waiting" id="waitMsg">講師が話すと、ここに表示され、読み上げます。<br>（The translation will appear and be read aloud here.）</div>';
+    pdfView.style.display = 'none';
+    cards.style.display = 'flex';
+    document.getElementById('capBtn').style.display = 'none';
+  }
+
   document.getElementById('chooser').style.display = 'none';
   document.getElementById('display').style.display = 'flex';
   document.getElementById('ttsBtn').style.display = '';
@@ -262,14 +293,24 @@ function pickLang(i) {
   document.getElementById('backBtn').style.display = '';
 }
 
+function toggleCap() {
+  capOn = !capOn;
+  document.getElementById('subbar').classList.toggle('hidden', !capOn);
+  const b = document.getElementById('capBtn');
+  b.textContent = capOn ? '📄 字幕: 入' : '📄 字幕: 切';
+  b.classList.toggle('on', capOn);
+}
+
 function backToChooser() {
   stopSpeak();
   selectedLang = null;
+  document.getElementById('pdfFrame').src = '';
   document.getElementById('display').style.display = 'none';
   document.getElementById('chooser').style.display = 'flex';
   document.getElementById('ttsBtn').style.display = 'none';
   document.getElementById('sizeBtn').style.display = 'none';
   document.getElementById('backBtn').style.display = 'none';
+  document.getElementById('capBtn').style.display = 'none';
   renderChooser();
 }
 
@@ -293,6 +334,7 @@ function submitCode() {
 function changeCode() {
   stopSpeak();
   selectedLang = null; availableLangs = [];
+  document.getElementById('pdfFrame').src = '';
   document.getElementById('display').style.display = 'none';
   document.getElementById('chooser').style.display = 'none';
   document.getElementById('codeScreen').style.display = 'flex';
@@ -311,8 +353,8 @@ function onJa(d) {
   }
   if (d.id && typeof d.ja === 'string') {
     jaById[d.id] = d.ja;
-    const el = document.querySelector(`.card[data-id="${d.id}"] .ja`);
-    if (el) el.textContent = d.ja;
+    if (pdfMode) { if (d.id === lastId) document.getElementById('subJa').textContent = d.ja; }
+    else { const el = document.querySelector(`.card[data-id="${d.id}"] .ja`); if (el) el.textContent = d.ja; }
   }
 }
 
@@ -320,29 +362,35 @@ function onJa(d) {
 function onTr(d) {
   if (!selectedLang || d.lang !== selectedLang.code) return;
   if (!d.text) return;
-  const wait = document.getElementById('waitMsg');
-  if (wait) wait.remove();
 
-  const existing = document.querySelector(`.card[data-id="${d.id}"]`);
-  if (existing) {
-    // 修正による上書き
-    existing.querySelector('.tr').textContent = d.text;
+  if (pdfMode) {
+    // PDFモード：下の字幕に最新の訳を出す
+    lastId = d.id;
+    document.getElementById('subJa').textContent = jaById[d.id] || '';
+    document.getElementById('subTr').textContent = d.text;
   } else {
-    const cards = document.getElementById('cards');
-    document.querySelectorAll('.card.latest').forEach(c => c.classList.remove('latest'));
-    const div = document.createElement('div');
-    div.className = 'card latest';
-    div.setAttribute('data-id', d.id);
-    div.innerHTML = `<div class="ja">${jaById[d.id] || ''}</div><div class="tr">${escapeHtml(d.text)}</div>`;
-    cards.insertBefore(div, cards.firstChild);
-    shownIds.unshift(d.id);
-    while (shownIds.length > MAX_CARDS) {
-      const old = shownIds.pop();
-      removeCard(old);
+    // 文字モード：カードを積む
+    const wait = document.getElementById('waitMsg');
+    if (wait) wait.remove();
+    const existing = document.querySelector(`.card[data-id="${d.id}"]`);
+    if (existing) {
+      existing.querySelector('.tr').textContent = d.text;  // 修正による上書き
+    } else {
+      const cards = document.getElementById('cards');
+      document.querySelectorAll('.card.latest').forEach(c => c.classList.remove('latest'));
+      const div = document.createElement('div');
+      div.className = 'card latest';
+      div.setAttribute('data-id', d.id);
+      div.innerHTML = `<div class="ja">${jaById[d.id] || ''}</div><div class="tr">${escapeHtml(d.text)}</div>`;
+      cards.insertBefore(div, cards.firstChild);
+      shownIds.unshift(d.id);
+      while (shownIds.length > MAX_CARDS) { removeCard(shownIds.pop()); }
     }
   }
-  // 読み上げ
+  // 読み上げ（両モード共通）
   speak(d.text);
+  const sp = document.getElementById('speakDot');
+  if (sp) { sp.classList.remove('playing'); void sp.offsetWidth; sp.classList.add('playing'); }
 }
 
 function removeCard(id) {
@@ -418,6 +466,7 @@ function cycleSize() {
 
 // 初期化
 document.getElementById('ttsBtn').classList.add('on');
+document.getElementById('capBtn').classList.add('on');
 connectWS();
 // URLに ?room=1234 があればコードを自動入力して言語選択へ進む（講師がコピーしたアドレス用）
 const urlRoom = new URLSearchParams(location.search).get('room');
