@@ -125,6 +125,8 @@ let apiKey = localStorage.getItem('screen_api_key') || '';
 let useServerKey = false;
 let selectedLangs = new Set(JSON.parse(localStorage.getItem('screen_langs') || '["tl","id","my"]'));
 let history = [];
+// 講習コード（URLの ?room=... と一致する配信だけ表示。コード無しのURLなら従来通り全部受ける）
+const ROOM = new URLSearchParams(location.search).get('room');
 let catTaiyaku = {};   // 講習ごとの対訳表（サーバーから取得）
 const MAX_HISTORY = 8;
 
@@ -172,6 +174,7 @@ function connectWS(){
     try{
       const data=JSON.parse(e.data);
       if(data.type!=='ja') return;
+      if(ROOM && data.room !== ROOM) return;  // 別の講習の配信は無視
       if(data.action==='add'){
         const item={ id:data.id, ja:data.ja, cat:data.cat||'', translations:{}, loading:true };
         history.unshift(item);

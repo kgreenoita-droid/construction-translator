@@ -25,6 +25,17 @@
   .hbtn.on { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 700; }
   .spacer { margin-left: auto; }
 
+  /* 講習コード入力画面 */
+  #codeScreen { flex: 1; display: flex; align-items: center; justify-content: center; padding: 24px; }
+  .code-box { width: 100%; max-width: 360px; text-align: center; }
+  .code-box h2 { font-size: 22px; font-weight: 700; margin-bottom: 6px; }
+  .code-box .sub { font-size: 14px; color: var(--text2); margin-bottom: 22px; }
+  #codeInput { width: 100%; font-size: 46px; text-align: center; letter-spacing: 12px; padding: 14px 10px; border: 2px solid var(--border); border-radius: 14px; font-family: inherit; font-weight: 700; color: #111; }
+  #codeInput:focus { outline: none; border-color: var(--accent); }
+  .code-go { width: 100%; margin-top: 16px; background: var(--accent); color: #fff; border: none; border-radius: 14px; padding: 16px; font-size: 20px; font-weight: 700; cursor: pointer; font-family: inherit; }
+  .code-go:active { opacity: .9; }
+  .code-msg { margin-top: 12px; color: #c0392b; font-size: 14px; min-height: 18px; }
+
   /* 言語選択画面 */
   #chooser { flex: 1; overflow-y: auto; padding: 22px 18px; display: flex; flex-direction: column; }
   #chooser h2 { font-size: 20px; font-weight: 700; margin-bottom: 4px; }
@@ -59,6 +70,31 @@
   body[data-size="xl"] .card .ja { font-size: 22px; }
 
   .waiting { flex: 1; display: flex; align-items: center; justify-content: center; color: var(--text2); font-size: 18px; text-align: center; padding: 20px; }
+
+  /* PDFモード */
+  #pdfView { flex: 1; display: none; flex-direction: column; overflow: hidden; }
+  #pdfFrame { flex: 1; width: 100%; border: 0; background: #5b6472; }
+  .subbar { flex-shrink: 0; background: #0f1a14; color: #fff; padding: 10px 16px 12px; border-top: 3px solid var(--accent); }
+  .subbar.hidden { display: none; }
+  .sub-ja { font-size: 13px; color: #9fd9b4; margin-bottom: 4px; line-height: 1.3; }
+  .sub-row { display: flex; align-items: center; gap: 10px; }
+  .speak { flex-shrink: 0; width: 26px; height: 26px; border-radius: 50%; background: var(--accent); display: flex; align-items: center; justify-content: center; font-size: 14px; }
+  .speak.playing { animation: pulse 1s infinite; }
+  @keyframes pulse { 0%,100%{transform:scale(1);opacity:1} 50%{transform:scale(1.15);opacity:.6} }
+  .sub-tr { font-weight: 700; line-height: 1.3; flex: 1; }
+  body[data-size="m"] .sub-tr { font-size: 22px; }
+  body[data-size="l"] .sub-tr { font-size: 28px; }
+  body[data-size="xl"] .sub-tr { font-size: 36px; }
+  body[data-size="m"] .sub-ja { font-size: 12px; }
+  body[data-size="l"] .sub-ja { font-size: 14px; }
+  body[data-size="xl"] .sub-ja { font-size: 17px; }
+  /* 横向きは字幕を小さめにしてPDF表示を広く保つ */
+  @media (orientation: landscape) {
+    .subbar { padding: 7px 14px 8px; }
+    body[data-size="l"] .sub-tr { font-size: 22px; }
+    body[data-size="xl"] .sub-tr { font-size: 28px; }
+    .sub-ja { margin-bottom: 2px; }
+  }
 </style>
 </head>
 <body data-size="l">
@@ -67,13 +103,27 @@
   <span class="title">🎧 多言語通訳</span>
   <span class="ws-status"><span class="ws-dot" id="wsDot"></span><span id="wsText">接続中…</span></span>
   <div class="spacer"></div>
+  <button class="hbtn" id="codeBtn" onclick="changeCode()" style="display:none;" title="講習コードを入れ直す">📟 コード</button>
+  <button class="hbtn" id="capBtn" onclick="toggleCap()" style="display:none;" title="字幕の表示／非表示">📄 字幕: 入</button>
   <button class="hbtn" id="ttsBtn" onclick="toggleTts()" style="display:none;">🔊 読み上げ: 入</button>
   <button class="hbtn" id="sizeBtn" onclick="cycleSize()" style="display:none;">🔠 文字</button>
   <button class="hbtn" id="backBtn" onclick="backToChooser()" style="display:none;">↩ 言語変更</button>
 </header>
 
+<!-- 講習コード入力 -->
+<div id="codeScreen">
+  <div class="code-box">
+    <h2>講習コードを入力</h2>
+    <div class="sub">講師の画面に出ている番号を入れてください<br>Enter the class code shown by the instructor</div>
+    <input id="codeInput" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="----"
+           onkeydown="if(event.key==='Enter')submitCode()">
+    <button class="code-go" onclick="submitCode()">すすむ ▶</button>
+    <div class="code-msg" id="codeMsg"></div>
+  </div>
+</div>
+
 <!-- 言語選択 -->
-<div id="chooser">
+<div id="chooser" style="display:none;">
   <h2>言語をえらんでください</h2>
   <div class="sub">Select your language / あなたの言語を選んでください</div>
   <div class="lang-grid" id="langGrid"></div>
@@ -88,7 +138,21 @@
     <span class="flag" id="nowFlag"></span>
     <span class="native" id="nowNative"></span>
   </div>
-  <div class="cards" id="cards">
+
+  <!-- PDFモード：PDF＋字幕＋読み上げ -->
+  <div id="pdfView">
+    <iframe id="pdfFrame" allow="autoplay" referrerpolicy="no-referrer"></iframe>
+    <div class="subbar" id="subbar">
+      <div class="sub-ja" id="subJa"></div>
+      <div class="sub-row">
+        <div class="speak" id="speakDot">🔊</div>
+        <div class="sub-tr" id="subTr">講師が話すと、ここに表示され、読み上げます。</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 文字モード（PDFなし）：大きな文字＋読み上げ -->
+  <div class="cards" id="cards" style="display:none;">
     <div class="waiting" id="waitMsg">講師が話すと、ここに表示され、読み上げます。<br>（The translation will appear and be read aloud here.）</div>
   </div>
 </div>
@@ -102,6 +166,7 @@ const TTS_LANG = {
 };
 
 let ws = null;
+let roomCode = null;          // 講習コード（これが一致するメッセージだけ受け取る）
 let availableLangs = [];      // [{code,name,native,flag}]
 let selectedLang = null;      // {code,name,native,flag}
 let ttsOn = true;
@@ -134,6 +199,8 @@ function connectWS() {
   ws.onmessage = (e) => {
     let d; try { d = JSON.parse(e.data); } catch(_) { return; }
     if (!d || !d.type) return;
+    // 講習コードが違うメッセージ（別の講習の配信）は無視する
+    if (!roomCode || d.room !== roomCode) return;
     if (d.type === 'langs') { onLangs(d.langs || []); }
     else if (d.type === 'tr') { onTr(d); }
     else if (d.type === 'ja') { onJa(d); }
@@ -204,6 +271,36 @@ function backToChooser() {
   document.getElementById('sizeBtn').style.display = 'none';
   document.getElementById('backBtn').style.display = 'none';
   renderChooser();
+}
+
+// 講習コードを決定して言語選択へ
+function submitCode() {
+  const inp = document.getElementById('codeInput');
+  const v = (inp.value || '').trim();
+  if (!v) { document.getElementById('codeMsg').textContent = 'コードを入力してください'; return; }
+  roomCode = v;
+  document.getElementById('codeMsg').textContent = '';
+  document.getElementById('codeScreen').style.display = 'none';
+  document.getElementById('chooser').style.display = 'flex';
+  document.getElementById('codeBtn').style.display = '';
+  document.getElementById('codeBtn').textContent = '📟 ' + roomCode;
+  availableLangs = [];
+  renderChooser();   // 「講師の開始を待っています」を表示
+  sayHello();        // この講習の言語一覧をリクエスト
+}
+
+// コードを入れ直す
+function changeCode() {
+  stopSpeak();
+  selectedLang = null; availableLangs = [];
+  document.getElementById('display').style.display = 'none';
+  document.getElementById('chooser').style.display = 'none';
+  document.getElementById('codeScreen').style.display = 'flex';
+  document.getElementById('codeBtn').style.display = 'none';
+  document.getElementById('ttsBtn').style.display = 'none';
+  document.getElementById('sizeBtn').style.display = 'none';
+  document.getElementById('backBtn').style.display = 'none';
+  const inp = document.getElementById('codeInput'); if (inp) { inp.focus(); }
 }
 
 // ---- 日本語（参考）を受信 ----
@@ -322,11 +419,18 @@ function cycleSize() {
 // 初期化
 document.getElementById('ttsBtn').classList.add('on');
 connectWS();
-// 接続直後に一覧が来ないことがあるので数回リクエスト
-let helloTries = 0;
-const helloTimer = setInterval(() => {
-  if (availableLangs.length || helloTries > 10) { clearInterval(helloTimer); return; }
-  helloTries++; sayHello();
+// URLに ?room=1234 があればコードを自動入力して言語選択へ進む（講師がコピーしたアドレス用）
+const urlRoom = new URLSearchParams(location.search).get('room');
+if (urlRoom) {
+  const ci = document.getElementById('codeInput');
+  if (ci) ci.value = urlRoom;
+  submitCode();
+} else {
+  const ci = document.getElementById('codeInput'); if (ci) ci.focus();
+}
+// コード入力後、言語一覧が来るまで定期的にリクエスト（軽い通信）
+setInterval(() => {
+  if (roomCode && !availableLangs.length) sayHello();
 }, 1500);
 </script>
 </body>
