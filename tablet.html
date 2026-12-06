@@ -104,10 +104,7 @@
   <span class="ws-status"><span class="ws-dot" id="wsDot"></span><span id="wsText">接続中…</span></span>
   <div class="spacer"></div>
   <button class="hbtn" id="codeBtn" onclick="changeCode()" style="display:none;" title="講習コードを入れ直す">📟 コード</button>
-  <button class="hbtn" id="capBtn" onclick="toggleCap()" style="display:none;" title="字幕の表示／非表示">📄 字幕: 入</button>
-  <button class="hbtn" id="ttsBtn" onclick="toggleTts()" style="display:none;">🔊 読み上げ: 入</button>
-  <button class="hbtn" id="sizeBtn" onclick="cycleSize()" style="display:none;">🔠 文字</button>
-  <button class="hbtn" id="backBtn" onclick="backToChooser()" style="display:none;">↩ 言語変更</button>
+  <button class="hbtn" id="backBtn" onclick="backToChooser()" style="display:none;">🌐 Language</button>
 </header>
 
 <!-- 講習コード入力 -->
@@ -274,43 +271,41 @@ function pickLang(i) {
     document.getElementById('pdfFrame').src = driveEmbed(selectedLang.pdf.trim());
     document.getElementById('subJa').textContent = '';
     document.getElementById('subTr').textContent = '講師が話すと、ここに表示され、読み上げます。';
-    document.getElementById('subbar').classList.toggle('hidden', !capOn);
+    document.getElementById('subbar').classList.remove('hidden');  // 字幕は常に表示
     pdfView.style.display = 'flex';
     cards.style.display = 'none';
-    document.getElementById('capBtn').style.display = '';
   } else {
     document.getElementById('pdfFrame').src = '';
     cards.innerHTML = '<div class="waiting" id="waitMsg">講師が話すと、ここに表示され、読み上げます。<br>（The translation will appear and be read aloud here.）</div>';
     pdfView.style.display = 'none';
     cards.style.display = 'flex';
-    document.getElementById('capBtn').style.display = 'none';
   }
 
   document.getElementById('chooser').style.display = 'none';
   document.getElementById('display').style.display = 'flex';
-  document.getElementById('ttsBtn').style.display = '';
-  document.getElementById('sizeBtn').style.display = '';
+  document.getElementById('codeBtn').style.display = 'none';   // 表示中は Language だけ
   document.getElementById('backBtn').style.display = '';
+  goFullscreen();   // 言語を選んだらすぐ全画面
 }
 
-function toggleCap() {
-  capOn = !capOn;
-  document.getElementById('subbar').classList.toggle('hidden', !capOn);
-  const b = document.getElementById('capBtn');
-  b.textContent = capOn ? '📄 字幕: 入' : '📄 字幕: 切';
-  b.classList.toggle('on', capOn);
+// 全画面（タブレット操作＝ユーザー操作なので許可される）
+function goFullscreen() {
+  const el = document.documentElement;
+  try { if (!document.fullscreenElement && el.requestFullscreen) el.requestFullscreen(); } catch(_) {}
+}
+function exitFullscreen() {
+  try { if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen(); } catch(_) {}
 }
 
 function backToChooser() {
   stopSpeak();
   selectedLang = null;
   document.getElementById('pdfFrame').src = '';
+  exitFullscreen();                                  // 全画面を解除して選択画面へ
   document.getElementById('display').style.display = 'none';
   document.getElementById('chooser').style.display = 'flex';
-  document.getElementById('ttsBtn').style.display = 'none';
-  document.getElementById('sizeBtn').style.display = 'none';
   document.getElementById('backBtn').style.display = 'none';
-  document.getElementById('capBtn').style.display = 'none';
+  document.getElementById('codeBtn').style.display = '';   // 選択画面ではコード変更を出す
   renderChooser();
 }
 
@@ -335,12 +330,11 @@ function changeCode() {
   stopSpeak();
   selectedLang = null; availableLangs = [];
   document.getElementById('pdfFrame').src = '';
+  exitFullscreen();
   document.getElementById('display').style.display = 'none';
   document.getElementById('chooser').style.display = 'none';
   document.getElementById('codeScreen').style.display = 'flex';
   document.getElementById('codeBtn').style.display = 'none';
-  document.getElementById('ttsBtn').style.display = 'none';
-  document.getElementById('sizeBtn').style.display = 'none';
   document.getElementById('backBtn').style.display = 'none';
   const inp = document.getElementById('codeInput'); if (inp) { inp.focus(); }
 }
@@ -452,21 +446,7 @@ function unlockTts() {
   } catch(_) {}
 }
 
-function toggleTts() {
-  ttsOn = !ttsOn;
-  const b = document.getElementById('ttsBtn');
-  if (ttsOn) { b.textContent = '🔊 読み上げ: 入'; b.classList.add('on'); }
-  else { b.textContent = '🔇 読み上げ: 切'; b.classList.remove('on'); stopSpeak(); }
-}
-
-function cycleSize() {
-  sizeIdx = (sizeIdx + 1) % SIZES.length;
-  document.body.setAttribute('data-size', SIZES[sizeIdx]);
-}
-
 // 初期化
-document.getElementById('ttsBtn').classList.add('on');
-document.getElementById('capBtn').classList.add('on');
 connectWS();
 // URLに ?room=1234 があればコードを自動入力して言語選択へ進む（講師がコピーしたアドレス用）
 const urlRoom = new URLSearchParams(location.search).get('room');

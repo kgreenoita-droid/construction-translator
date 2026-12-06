@@ -310,6 +310,11 @@
       ※Driveのファイルは「リンクを知っている全員が閲覧可」に共有してください。<br>
       ※リンクを貼ったら、必ず下の<b>緑の「PDFリンクを保存」ボタン</b>を押してください。保存せずに別の講習やタブに移ると入力内容は消えます。
     </div>
+    <div style="display:flex;gap:6px;align-items:center;margin-bottom:8px;flex-wrap:wrap;background:#eef7f0;padding:6px 8px;border-radius:6px;">
+      <span class="bar-label" style="color:var(--text)">全言語に同じPDFを使う：</span>
+      <input class="dict-input" id="pdfAll" placeholder="Driveリンクを1つ貼る" style="flex:1;min-width:160px;">
+      <button class="btn-mini" onclick="applyPdfAll()">↓ 全部に入れる</button>
+    </div>
     <div id="pdfList"></div>
     <div style="display:flex;gap:8px;margin-top:6px;align-items:center;">
       <button class="btn-save" onclick="savePdfLinks()">✓ PDFリンクを保存</button>
@@ -605,6 +610,14 @@ function renderPdfLinks() {
     </div>`;
   }).join('');
 }
+// 「全言語に同じPDF」：1つ貼って全言語の欄へ流し込む（そのあと保存ボタンで確定）
+function applyPdfAll() {
+  const v = (document.getElementById('pdfAll').value || '').trim();
+  if (!v) return;
+  LANGUAGES.forEach(l => { const el = document.getElementById('pdf-' + l.code); if (el) el.value = v; });
+  const s = document.getElementById('pdfMsg');
+  if (s) { s.textContent = '全言語に入れました。「保存」を押してください'; s.style.color = 'var(--accent)'; setTimeout(()=>{ s.textContent=''; s.style.color='var(--success)'; }, 3500); }
+}
 function savePdfLinks() {
   if (!catPdf[selectedCategory]) catPdf[selectedCategory] = {};
   LANGUAGES.forEach(l => {
@@ -695,12 +708,31 @@ async function loadServer() {
     const res = await fetch(apiUrl('/settings'));
     if (res.ok) {
       const d = await res.json();
-      catDict = d.catDict || {};
-      catContext = d.catContext || {};
-      catTaiyaku = d.catTaiyaku || {};
-      catPdf = d.catPdf || {};
-      // 保存済みの講習一覧があれば採用
-      if (d.cats && d.cats.length) { CATEGORIES = d.cats; localStorage.setItem('teacher_cats', JSON.stringify(CATEGORIES)); }
+      // このPCの控え（localStorage）を土台にサーバーの値を統合する。
+      // → 再デプロイでサーバーが空になっても、控えから復元できる。
+      const ls = (k) => { try { return JSON.parse(localStorage.getItem(k) || '{}'); } catch(_) { return {}; } };
+      const lsDict = ls('teacher_catDict'), lsCtx = ls('teacher_catContext'), lsTai = ls('teacher_catTaiyaku'), lsPdf = ls('teacher_catPdf');
+      const sDict = d.catDict || {}, sCtx = d.catContext || {}, sTai = d.catTaiyaku || {}, sPdf = d.catPdf || {};
+      // 辞書：控えを優先、無ければサーバー
+      catDict = {};
+      new Set([...Object.keys(lsDict), ...Object.keys(sDict)]).forEach(c => { catDict[c] = (lsDict[c] && lsDict[c].length) ? lsDict[c] : (sDict[c] || []); });
+      // 用語集：非空の控えを優先、無ければサーバー
+      catContext = {};
+      new Set([...Object.keys(lsCtx), ...Object.keys(sCtx)]).forEach(c => { catContext[c] = (lsCtx[c] && (''+lsCtx[c]).trim()) ? lsCtx[c] : (sCtx[c] || ''); });
+      // PDF：言語ごとに統合（控えを優先）
+      catPdf = {};
+      new Set([...Object.keys(lsPdf), ...Object.keys(sPdf)]).forEach(c => { catPdf[c] = Object.assign({}, sPdf[c] || {}, lsPdf[c] || {}); });
+      // 対訳表：控え＋サーバーを日本語で和集合
+      catTaiyaku = {};
+      new Set([...Object.keys(lsTai), ...Object.keys(sTai)]).forEach(c => {
+        const arr = (lsTai[c] || []).slice(); const have = new Set(arr.map(r => r.ja));
+        (sTai[c] || []).forEach(r => { if (!have.has(r.ja)) { arr.push(r); have.add(r.ja); } });
+        catTaiyaku[c] = arr;
+      });
+      // 講習一覧：このPCの控えを優先、無ければサーバー
+      let lsCats = null; try { lsCats = JSON.parse(localStorage.getItem('teacher_cats') || 'null'); } catch(_) {}
+      if (lsCats && lsCats.length) CATEGORIES = lsCats;
+      else if (d.cats && d.cats.length) CATEGORIES = d.cats;
       // 既定講習の対訳表を初期データで補完（今ある講習だけ。削除した講習は復活させない）
       const curIds = new Set(CATEGORIES.map(c => c.id));
       Object.keys(INIT_TAIYAKU).forEach(k => {
@@ -709,14 +741,31 @@ async function loadServer() {
         const have = new Set(catTaiyaku[k].map(r => r.ja));
         INIT_TAIYAKU[k].forEach(r => { if (!have.has(r.ja)) catTaiyaku[k].push(r); });
       });
-      if (d.langList && d.langList.length) { LANGUAGES = d.langList; localStorage.setItem('teacher_langlist', JSON.stringify(LANGUAGES)); }
+      // 言語リスト：控えを優先
+      let lsLang = null; try { lsLang = JSON.parse(localStorage.getItem('teacher_langlist') || 'null'); } catch(_) {}
+      if (lsLang && lsLang.length) LANGUAGES = lsLang;
+      else if (d.langList && d.langList.length) LANGUAGES = d.langList;
       // selectedCategory が消えていたら先頭へ
       if (!CATEGORIES.some(c => c.id === selectedCategory) && CATEGORIES.length) selectedCategory = CATEGORIES[0].id;
+      persistLocal();   // 控えを最新化
+      saveServer();     // サーバーが空だった場合も、この控えから復元（受講者ページ用）
       renderDict(); renderCtx(); renderLangChips(); renderCats(); renderSetupLangs(); updateTopBar(); renderPdfLinks(); renderCatManage();
     }
   } catch(e) {}
 }
+// このPCに控えを保存（再デプロイでサーバーが消えても残る）
+function persistLocal() {
+  try {
+    localStorage.setItem('teacher_catDict', JSON.stringify(catDict));
+    localStorage.setItem('teacher_catContext', JSON.stringify(catContext));
+    localStorage.setItem('teacher_catTaiyaku', JSON.stringify(catTaiyaku));
+    localStorage.setItem('teacher_catPdf', JSON.stringify(catPdf));
+    localStorage.setItem('teacher_cats', JSON.stringify(CATEGORIES));
+    localStorage.setItem('teacher_langlist', JSON.stringify(LANGUAGES));
+  } catch(_) {}
+}
 async function saveServer() {
+  persistLocal();  // 保存のたびにこのPCの控えも更新
   try {
     await fetch(apiUrl('/settings'), {
       method:'POST', headers:{'Content-Type':'application/json'},
