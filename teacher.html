@@ -21,15 +21,21 @@
   .settings-toggle-btn:hover { border-color: var(--accent); color: var(--accent); }
 
   /* 設定パネル */
-  #settingsPanel { display: none; background: #fafbfc; border-bottom: 1px solid var(--border); max-height: 55vh; overflow-y: auto; }
+  #settingsPanel, #systemPanel { display: none; background: #fafbfc; border-bottom: 1px solid var(--border); max-height: 55vh; overflow-y: auto; }
   .bar { padding: 8px 14px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; border-bottom: 1px solid #eceef1; }
   .bar-label { font-size: 11px; color: var(--text2); white-space: nowrap; }
   .api-input { background: #fff; border: 1px solid var(--border); color: var(--text); border-radius: 6px; padding: 5px 10px; font-size: 12px; font-family: monospace; width: 200px; }
   .api-input::placeholder { color: #aab; }
   .btn-mini { background: #f0f2f5; border: 1px solid var(--border); color: #555; border-radius: 6px; padding: 5px 10px; font-size: 11px; cursor: pointer; font-family: inherit; }
   .btn-mini:hover { border-color: var(--accent); color: var(--accent); }
+  /* モード切替ボタンは常に強調（文字モード時＝枠、音声モード時＝塗り） */
+  #modeBtn { border: 2px solid var(--accent); color: var(--accent); font-weight: 700; }
+  #modeBtn:hover { background: #eafaf0; color: var(--accent); }
   .btn-mini.mode-on { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 700; }
   .btn-mini.mode-on:hover { color: #fff; opacity: .9; }
+  /* 緑の保存ボタン（強調） */
+  .btn-save { background: var(--accent); color: #fff; border: 1px solid var(--accent); border-radius: 6px; padding: 7px 16px; font-size: 13px; font-weight: 700; cursor: pointer; font-family: inherit; }
+  .btn-save:hover { opacity: .9; }
   .room-chip { display: inline-flex; align-items: center; gap: 6px; background: #fff7e6; border: 1px solid #f0c674; color: #8a6d1a; border-radius: 6px; padding: 4px 10px; font-size: 12px; cursor: pointer; white-space: nowrap; }
   .room-chip b { font-size: 16px; letter-spacing: 2px; color: #7a5c00; }
   .room-chip:hover { border-color: #d9a441; }
@@ -146,6 +152,7 @@
   .modal-btn { border: none; border-radius: 8px; padding: 10px 22px; font-size: 14px; font-weight: 700; cursor: pointer; font-family: inherit; }
   .modal-btn.cancel { background: #eef1f5; color: #555; }
   .modal-btn.danger { background: var(--danger); color: #fff; }
+  .modal-btn.accent { background: var(--accent); color: #fff; }
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
@@ -155,7 +162,8 @@
 <header>
   <h1>🎙 多言語通訳システム（講師用）</h1>
   <span class="hint">入力欄にAqua Voiceで音声入力 → 話し終わると自動翻訳</span>
-  <button class="settings-toggle-btn" onclick="toggleSettings()" title="設定">⚙️ 設定</button>
+  <button class="settings-toggle-btn" onclick="toggleSettings()" title="辞書・用語集・言語など">⚙️ 講義設定</button>
+  <button class="settings-toggle-btn" onclick="toggleSystem()" title="講習の管理・対訳表・PDF">🛠 システム設定</button>
 </header>
 
 <div id="settingsPanel">
@@ -219,8 +227,6 @@
   <div class="sub-tabs">
     <button class="sub-tab active" onclick="switchSub('dict')">📖 辞書</button>
     <button class="sub-tab" onclick="switchSub('ctx')">📄 用語集</button>
-    <button class="sub-tab" onclick="switchSub('taiyaku')">🌐 対訳表</button>
-    <button class="sub-tab" onclick="switchSub('pdf')">📕 PDF</button>
   </div>
   <div class="sub-content active" id="sub-dict">
     <div class="dict-add-row">
@@ -239,7 +245,52 @@
       <span class="bar-label" id="ctxStatus" style="color:var(--success)"></span>
     </div>
   </div>
-  <div class="sub-content" id="sub-taiyaku">
+
+  <!-- データ管理 -->
+  <div class="bar" style="flex-direction:column;align-items:stretch;gap:8px;border-top:1px solid #222;">
+    <span class="bar-label" style="color:var(--accent);font-weight:700;">📁 データ管理</span>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+      <span class="bar-label">文字起こし：</span>
+      <button class="btn-mini" onclick="downloadTranscript()">⬇ ダウンロード（保存後このPCから消去）</button>
+      <button class="btn-mini" onclick="clearTranscripts()">🗑 ダウンロードせず消去</button>
+      <span class="bar-label" id="tlogCount" style="color:#555;">保存中：なし</span>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+      <span class="bar-label">全データ（辞書・用語集・対訳表・PDF・講習）：</span>
+      <button class="btn-mini" onclick="downloadSettings()">⬇ バックアップ保存</button>
+      <label class="btn-mini">⬆ 読み込み（復元・統合）<input type="file" accept=".json" style="display:none" onchange="uploadSettings(event)"></label>
+      <span class="bar-label" id="dataMsg" style="color:var(--success)"></span>
+    </div>
+  </div>
+</div>
+
+<!-- システム設定（講習の管理・対訳表・PDF） -->
+<div id="systemPanel">
+  <!-- 講習の管理 -->
+  <div class="bar" style="flex-direction:column;align-items:stretch;gap:8px;">
+    <span class="bar-label" style="color:var(--accent);font-weight:700;">📚 講習の管理</span>
+    <div style="font-size:11px;color:var(--text2);line-height:1.6;">
+      講習を追加・削除・名前変更できます。各講習は辞書・用語集・対訳表・PDFを持ちます。<b>削除するとその講習の対訳表やPDF設定も消えます</b>（バックアップで戻せます）。
+    </div>
+    <div id="catManageList"></div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:4px;">
+      <span class="bar-label">新しい講習：</span>
+      <input class="dict-input" id="newCatLabel" placeholder="講習名（例：🔩 ボーリングマシン）" style="max-width:220px;" />
+      <select class="dict-input" id="newCatGroup" style="max-width:120px;">
+        <option value="建設系">建設系</option>
+        <option value="その他">その他</option>
+      </select>
+      <button class="btn-mini" onclick="addCategory()">＋講習を追加</button>
+      <span class="bar-label" id="catMsg" style="color:var(--success)"></span>
+    </div>
+  </div>
+
+  <!-- 対訳表・PDF -->
+  <div class="sub-tabs">
+    <button class="sub-tab active" onclick="switchSysSub('taiyaku')">🌐 対訳表</button>
+    <button class="sub-tab" onclick="switchSysSub('pdf')">📕 PDF</button>
+  </div>
+  <div class="sub-content active" id="sub-taiyaku">
     <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">
       <span class="bar-label" id="taiyakuCount" style="color:var(--text)"></span>
       <button class="btn-mini" onclick="addTaiyakuTerm()">＋用語を追加</button>
@@ -256,29 +307,13 @@
   <div class="sub-content" id="sub-pdf">
     <div style="font-size:11px;color:var(--text2);margin-bottom:8px;line-height:1.6;">
       この講習で、言語ごとに開くPDF（Google Driveの共有リンク）を登録します。<b>空欄にするとその言語はPDFなし</b>（翻訳と読み上げだけ）になります。<br>
-      ※Driveのファイルは「リンクを知っている全員が閲覧可」に共有しておいてください。
+      ※Driveのファイルは「リンクを知っている全員が閲覧可」に共有してください。<br>
+      ※リンクを貼ったら、必ず下の<b>緑の「PDFリンクを保存」ボタン</b>を押してください。保存せずに別の講習やタブに移ると入力内容は消えます。
     </div>
     <div id="pdfList"></div>
     <div style="display:flex;gap:8px;margin-top:6px;align-items:center;">
-      <button class="btn-mini" onclick="savePdfLinks()">✓ PDFリンクを保存</button>
+      <button class="btn-save" onclick="savePdfLinks()">✓ PDFリンクを保存</button>
       <span class="bar-label" id="pdfMsg" style="color:var(--success)"></span>
-    </div>
-  </div>
-
-  <!-- データ管理 -->
-  <div class="bar" style="flex-direction:column;align-items:stretch;gap:8px;border-top:1px solid #222;">
-    <span class="bar-label" style="color:var(--accent);font-weight:700;">📁 データ管理</span>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-      <span class="bar-label">文字起こし：</span>
-      <button class="btn-mini" onclick="downloadTranscript()">⬇ ダウンロード（保存後このPCから消去）</button>
-      <button class="btn-mini" onclick="clearTranscripts()">🗑 ダウンロードせず消去</button>
-      <span class="bar-label" id="tlogCount" style="color:#555;">保存中：なし</span>
-    </div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-      <span class="bar-label">辞書・用語集：</span>
-      <button class="btn-mini" onclick="downloadSettings()">⬇ バックアップ保存</button>
-      <label class="btn-mini">⬆ 読み込み（復元・統合）<input type="file" accept=".json" style="display:none" onchange="uploadSettings(event)"></label>
-      <span class="bar-label" id="dataMsg" style="color:var(--success)"></span>
     </div>
   </div>
 </div>
@@ -326,6 +361,7 @@
     <div class="modal-msg" id="confirmMsg">削除しますか？</div>
     <div class="modal-btns">
       <button class="modal-btn cancel" onclick="closeConfirm()">キャンセル</button>
+      <button class="modal-btn cancel" id="confirmOk2Btn" style="display:none;"></button>
       <button class="modal-btn danger" id="confirmOkBtn">削除する</button>
     </div>
   </div>
@@ -346,7 +382,7 @@ const DEFAULT_LANGUAGES = [
 ];
 let LANGUAGES = JSON.parse(localStorage.getItem('teacher_langlist') || 'null') || DEFAULT_LANGUAGES.slice();
 
-const CATEGORIES = [
+const DEFAULT_CATEGORIES = [
   // 建設系（技能講習＋特別教育）
   {id:'tamakake', group:'建設系', label:'⛓️ 玉掛け/クレーン', subs:['玉掛け','小型移動式クレーン運転','つり上げ荷重5トン未満クレーン']},
   {id:'gas', group:'建設系', label:'🔥 ガス溶接', subs:['ガス溶接','アーク溶接等']},
@@ -360,6 +396,9 @@ const CATEGORIES = [
   {id:'police_fire', group:'その他', label:'🚔 警察/消防', subs:['警察講習','消防講習']},
   {id:'life', group:'その他', label:'🏠 生活説明', subs:['生活説明']},
 ];
+// 講習は編集可能：保存済みがあればそれを使う
+let CATEGORIES = JSON.parse(localStorage.getItem('teacher_cats') || 'null') || DEFAULT_CATEGORIES.map(c => ({...c}));
+function saveCats() { localStorage.setItem('teacher_cats', JSON.stringify(CATEGORIES)); saveServer(); }
 
 const CATEGORY_CONTEXT = {
   tamakake:'玉掛け・小型移動式クレーン・つり上げ5トン未満クレーン（ワイヤーロープ、スリング、シャックル、フック、荷重計算、つり角度、安全荷重、定格荷重、作業半径、ブーム長、アウトリガー、過負荷防止、巻過防止）',
@@ -516,9 +555,42 @@ function setSize(s) {
     if (b) b.className = 'engine-btn' + (x===s?' active':'');
   });
 }
+function isShown(id){ const p=document.getElementById(id); return !!(p && p.style.display && p.style.display!=='none'); }
 function toggleSettings() {
   const p = document.getElementById('settingsPanel');
-  p.style.display = (p.style.display === 'none' || !p.style.display) ? 'block' : 'none';
+  const opening = !isShown('settingsPanel');
+  guardPdfLeave(() => {
+    document.getElementById('systemPanel').style.display = 'none';
+    p.style.display = opening ? 'block' : 'none';
+  });
+}
+function toggleSystem() {
+  const p = document.getElementById('systemPanel');
+  if (!isShown('systemPanel')) {
+    document.getElementById('settingsPanel').style.display = 'none';
+    p.style.display = 'block';
+    renderCatManage();
+    switchSysSub(sysSub || 'taiyaku');
+  } else {
+    guardPdfLeave(() => { p.style.display = 'none'; });
+  }
+}
+
+// PDFリンクの未保存チェック（システム設定のPDFタブを開いている時だけ）
+function pdfDirty() {
+  if (!isShown('systemPanel')) return false;
+  const pdfTab = document.getElementById('sub-pdf');
+  if (!pdfTab || !pdfTab.classList.contains('active')) return false;
+  const map = catPdf[selectedCategory] || {};
+  return LANGUAGES.some(l => { const el = document.getElementById('pdf-' + l.code); if (!el) return false; return el.value.trim() !== (map[l.code] || ''); });
+}
+function guardPdfLeave(proceed) {
+  if (pdfDirty()) {
+    showConfirm('PDFリンクが未保存です。保存してから移動しますか？', () => { savePdfLinks(); proceed(); }, '保存して移動',
+      { okClass:'accent', secondLabel:'保存せずに移動', onSecond: proceed });
+  } else {
+    proceed();
+  }
 }
 // 言語ごとのPDFリンク設定
 function renderPdfLinks() {
@@ -548,14 +620,26 @@ function savePdfLinks() {
   if (voiceMode) broadcastLangs();  // タブレットへ即反映
 }
 
+// 講義設定のサブタブ（辞書・用語集）
 function switchSub(tab) {
-  document.querySelectorAll('.sub-tab').forEach((t,i) => t.classList.toggle('active', (i===0&&tab==='dict')||(i===1&&tab==='ctx')||(i===2&&tab==='taiyaku')||(i===3&&tab==='pdf')));
+  document.querySelectorAll('#settingsPanel .sub-tab').forEach((t,i) => t.classList.toggle('active', (i===0&&tab==='dict')||(i===1&&tab==='ctx')));
   document.getElementById('sub-dict').classList.toggle('active', tab==='dict');
   document.getElementById('sub-ctx').classList.toggle('active', tab==='ctx');
-  document.getElementById('sub-taiyaku').classList.toggle('active', tab==='taiyaku');
-  document.getElementById('sub-pdf').classList.toggle('active', tab==='pdf');
-  if (tab==='taiyaku') renderTaiyaku();
-  if (tab==='pdf') renderPdfLinks();
+}
+// システム設定のサブタブ（対訳表・PDF）
+let sysSub = 'taiyaku';
+function switchSysSub(tab) {
+  const go = () => {
+    sysSub = tab;
+    document.querySelectorAll('#systemPanel .sub-tab').forEach((t,i) => t.classList.toggle('active', (i===0&&tab==='taiyaku')||(i===1&&tab==='pdf')));
+    document.getElementById('sub-taiyaku').classList.toggle('active', tab==='taiyaku');
+    document.getElementById('sub-pdf').classList.toggle('active', tab==='pdf');
+    if (tab==='taiyaku') renderTaiyaku();
+    if (tab==='pdf') renderPdfLinks();
+  };
+  // PDFタブから離れる時に未保存チェック
+  if (document.getElementById('sub-pdf').classList.contains('active') && tab !== 'pdf') guardPdfLeave(go);
+  else go();
 }
 function updateDelay(val) {
   autoDelay = parseFloat(val);
@@ -615,16 +699,20 @@ async function loadServer() {
       catContext = d.catContext || {};
       catTaiyaku = d.catTaiyaku || {};
       catPdf = d.catPdf || {};
-      // 各講習の対訳表を初期データで補完（空なら丸ごと、既存なら不足語だけ追加・削除はしない）
+      // 保存済みの講習一覧があれば採用
+      if (d.cats && d.cats.length) { CATEGORIES = d.cats; localStorage.setItem('teacher_cats', JSON.stringify(CATEGORIES)); }
+      // 既定講習の対訳表を初期データで補完（今ある講習だけ。削除した講習は復活させない）
+      const curIds = new Set(CATEGORIES.map(c => c.id));
       Object.keys(INIT_TAIYAKU).forEach(k => {
+        if (!curIds.has(k)) return;
         if (!catTaiyaku[k]) { catTaiyaku[k] = INIT_TAIYAKU[k].slice(); return; }
         const have = new Set(catTaiyaku[k].map(r => r.ja));
         INIT_TAIYAKU[k].forEach(r => { if (!have.has(r.ja)) catTaiyaku[k].push(r); });
       });
       if (d.langList && d.langList.length) { LANGUAGES = d.langList; localStorage.setItem('teacher_langlist', JSON.stringify(LANGUAGES)); }
-      // 旧形式（単一dict/context）を共通カテゴリに移行
-      // 旧形式(dict/context)は使わない（新構成に移行済み）
-      renderDict(); renderCtx(); renderLangChips(); renderCats(); renderSetupLangs(); updateTopBar(); renderPdfLinks();
+      // selectedCategory が消えていたら先頭へ
+      if (!CATEGORIES.some(c => c.id === selectedCategory) && CATEGORIES.length) selectedCategory = CATEGORIES[0].id;
+      renderDict(); renderCtx(); renderLangChips(); renderCats(); renderSetupLangs(); updateTopBar(); renderPdfLinks(); renderCatManage();
     }
   } catch(e) {}
 }
@@ -632,7 +720,7 @@ async function saveServer() {
   try {
     await fetch(apiUrl('/settings'), {
       method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({ catDict, catContext, catTaiyaku, catPdf, langList: LANGUAGES })
+      body: JSON.stringify({ catDict, catContext, catTaiyaku, catPdf, cats: CATEGORIES, langList: LANGUAGES })
     });
   } catch(e) { console.log('保存エラー:', e); }
 }
@@ -642,22 +730,72 @@ async function saveServer() {
 function renderCats() {
   const el = document.getElementById('setupCatRow');
   if (!el) return;
-  const groups = ['建設系','その他'];
+  // CATEGORIES に出てくる分類を順番どおりに拾う（新しい分類も表示できる）
+  const groups = [];
+  CATEGORIES.forEach(c => { const g = c.group || 'その他'; if (!groups.includes(g)) groups.push(g); });
   let html = '';
-  groups.forEach(g => {
-    const items = CATEGORIES.filter(c => c.group === g);
+  groups.forEach((g, gi) => {
+    const items = CATEGORIES.filter(c => (c.group||'その他') === g);
     html += `<span class="cat-group-label">${g}</span>`;
     html += items.map(c =>
       `<button class="setup-cat ${c.id===selectedCategory?'active':''}" onclick="selectCat('${c.id}')">${c.label}</button>`
     ).join('');
-    if (g === '建設系') html += '<span class="cat-group-sep"></span>';
+    if (gi < groups.length - 1) html += '<span class="cat-group-sep"></span>';
   });
   el.innerHTML = html;
 }
 function selectCat(id) {
-  selectedCategory = id;
-  localStorage.setItem('teacher_cat', id);
-  renderCats(); renderDict(); renderCtx(); updateTopBar(); renderPdfLinks();
+  // PDFの未保存があれば先に注意（システム設定のPDFタブを開いている時だけ）
+  guardPdfLeave(() => {
+    selectedCategory = id;
+    localStorage.setItem('teacher_cat', id);
+    renderCats(); renderDict(); renderCtx(); updateTopBar(); renderPdfLinks(); renderTaiyaku();
+  });
+}
+
+// ===== 講習の管理（追加・削除・名前変更） =====
+function renderCatManage() {
+  const el = document.getElementById('catManageList');
+  if (!el) return;
+  el.innerHTML = CATEGORIES.map(c => `
+    <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px;">
+      <input class="dict-input" style="flex:1;min-width:160px;" value="${(c.label||'').replace(/"/g,'&quot;')}" onchange="renameCategory('${c.id}', this.value)">
+      <span class="bar-label" style="width:64px;color:var(--text2);">${c.group||''}</span>
+      <button class="btn-mini" style="color:var(--danger);border-color:var(--danger);" onclick="deleteCategory('${c.id}')">削除</button>
+    </div>`).join('');
+}
+function addCategory() {
+  const label = (document.getElementById('newCatLabel').value || '').trim();
+  const group = document.getElementById('newCatGroup').value || 'その他';
+  if (!label) { const m=document.getElementById('catMsg'); m.textContent='講習名を入力してください'; m.style.color='var(--danger)'; return; }
+  const id = 'cat_' + Date.now().toString(36);
+  CATEGORIES.push({ id, group, label, subs: [] });
+  saveCats();
+  document.getElementById('newCatLabel').value = '';
+  const m = document.getElementById('catMsg'); m.style.color='var(--success)'; m.textContent='✓ 追加しました'; setTimeout(()=>m.textContent='', 2500);
+  renderCatManage(); renderCats();
+}
+function renameCategory(id, label) {
+  const c = CATEGORIES.find(x => x.id === id);
+  if (!c) return;
+  label = (label || '').trim();
+  if (!label) { renderCatManage(); return; }
+  c.label = label;
+  saveCats();
+  renderCats(); updateTopBar();
+}
+function deleteCategory(id) {
+  const c = CATEGORIES.find(x => x.id === id);
+  if (!c) return;
+  if (CATEGORIES.length <= 1) { alert('講習は最低1つ必要です。'); return; }
+  showConfirm(`「${c.label}」を削除しますか？<br>この講習の<b>辞書・用語集・対訳表・PDF設定もすべて消えます</b>（バックアップで戻せます）。`, () => {
+    CATEGORIES = CATEGORIES.filter(x => x.id !== id);
+    delete catDict[id]; delete catContext[id]; delete catTaiyaku[id]; delete catPdf[id];
+    if (selectedCategory === id) selectedCategory = CATEGORIES[0].id;
+    saveCats();
+    localStorage.setItem('teacher_cat', selectedCategory);
+    renderCatManage(); renderCats(); renderDict(); renderCtx(); renderTaiyaku(); renderPdfLinks(); updateTopBar();
+  }, '削除する');
 }
 
 // 設定画面：言語選択（最大3つ）
@@ -691,6 +829,7 @@ function startSession() {
   document.getElementById('setupScreen').style.display = 'none';
   document.getElementById('mainScreen').style.display = 'flex';
   document.getElementById('settingsPanel').style.display = 'none';
+  document.getElementById('systemPanel').style.display = 'none';
   // 講習ごとに新しいコードを発行（前回・漏れたコードを使えなくする）
   roomCode = genRoomCode();
   localStorage.setItem('teacher_room', roomCode);
@@ -706,6 +845,7 @@ function endSession() {
   if (document.fullscreenElement) { try { document.exitFullscreen(); } catch(e){} }
   document.getElementById('mainScreen').style.display = 'none';
   document.getElementById('settingsPanel').style.display = 'none';
+  document.getElementById('systemPanel').style.display = 'none';
   document.getElementById('setupScreen').style.display = 'flex';
   renderCats(); renderSetupLangs();
 }
@@ -1066,7 +1206,8 @@ async function confirmEdit(id, register) {
 }
 
 // 自前の確認ポップアップ（ブラウザ標準のサイト名表示を出さない）
-function showConfirm(msgHtml, onOk, okLabel) {
+function showConfirm(msgHtml, onOk, okLabel, opts) {
+  opts = opts || {};
   const modal = document.getElementById('confirmModal');
   // 全画面時は全画面要素の中に移さないとポップアップが表示されないため、移動してから出す
   const host = document.fullscreenElement || document.body;
@@ -1074,8 +1215,14 @@ function showConfirm(msgHtml, onOk, okLabel) {
   document.getElementById('confirmMsg').innerHTML = msgHtml;
   modal.classList.add('show');
   const b = document.getElementById('confirmOkBtn');
+  b.className = 'modal-btn ' + (opts.okClass || 'danger');
   b.textContent = okLabel || '削除する';
   b.onclick = () => { closeConfirm(); if (onOk) onOk(); };
+  const b2 = document.getElementById('confirmOk2Btn');
+  if (opts.secondLabel) {
+    b2.style.display = ''; b2.textContent = opts.secondLabel;
+    b2.onclick = () => { closeConfirm(); if (opts.onSecond) opts.onSecond(); };
+  } else { b2.style.display = 'none'; b2.onclick = null; }
 }
 function closeConfirm() { document.getElementById('confirmModal').classList.remove('show'); }
 
@@ -1368,7 +1515,7 @@ function clearTranscripts() {
 
 // 辞書・用語集をバックアップ（JSON）
 function downloadSettings() {
-  const data = { version: 1, exported: new Date().toISOString(), catDict, catContext, catTaiyaku, catPdf, langList: LANGUAGES };
+  const data = { version: 1, exported: new Date().toISOString(), catDict, catContext, catTaiyaku, catPdf, cats: CATEGORIES, langList: LANGUAGES };
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -1430,6 +1577,15 @@ function uploadSettings(ev) {
           });
         });
       }
+      // 講習一覧（既存idは分類・名前を上書き、新規idは追加）
+      if (data.cats && data.cats.length) {
+        data.cats.forEach(nc => {
+          const ex = CATEGORIES.find(c => c.id === nc.id);
+          if (ex) { ex.label = nc.label; ex.group = nc.group; if (nc.subs) ex.subs = nc.subs; }
+          else CATEGORIES.push({ id:nc.id, group:nc.group||'その他', label:nc.label, subs:nc.subs||[] });
+        });
+        localStorage.setItem('teacher_cats', JSON.stringify(CATEGORIES));
+      }
       // 言語リスト（既存になければ追加）
       if (data.langList && data.langList.length) {
         data.langList.forEach(nl => {
@@ -1438,7 +1594,7 @@ function uploadSettings(ev) {
         localStorage.setItem('teacher_langlist', JSON.stringify(LANGUAGES));
         renderLangChips();
       }
-      renderDict(); renderCtx(); renderTaiyaku(); renderPdfLinks();
+      renderDict(); renderCtx(); renderTaiyaku(); renderPdfLinks(); renderCats(); renderCatManage();
       saveServer();
       const m = document.getElementById('dataMsg'); m.textContent='✓ 読み込み・統合しました'; setTimeout(()=>{m.textContent='';},3000);
     } catch(err) {
@@ -1672,6 +1828,7 @@ async function init() {
   renderSetupLangs();
   renderDict();
   renderCtx();
+  renderCatManage();
   updateTopBar();
   updateTranscriptCount();
   loadServer();
