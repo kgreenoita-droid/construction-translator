@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>受講者タブレット - 多言語通訳システム</title>
+<style>
+  :root {
+    --bg: #f4f6f9; --bg2: #ffffff;
+    --border: #d9dee5; --text: #1b1f26; --text2: #6b7280;
+    --accent: #159a4e; --success: #1a9e4b;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; }
+  body { font-family: 'Noto Sans JP','Noto Sans',sans-serif; background: var(--bg); color: var(--text); display: flex; flex-direction: column; overflow: hidden; }
+
+  header { background: #fff; border-bottom: 2px solid var(--accent); padding: 8px 14px; display: flex; align-items: center; gap: 10px; flex-shrink: 0; box-shadow: 0 1px 3px rgba(0,0,0,0.06); }
+  header .title { font-size: 14px; font-weight: 700; color: var(--accent); }
+  .ws-status { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text2); }
+  .ws-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--text2); }
+  .ws-dot.connected { background: var(--success); animation: pulse 2s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+  .hbtn { background: #f0f2f5; border: 1px solid var(--border); color: #555; border-radius: 8px; padding: 7px 12px; font-size: 13px; cursor: pointer; font-family: inherit; }
+  .hbtn:active { background: #e4e7eb; }
+  .hbtn.on { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 700; }
+  .spacer { margin-left: auto; }
+
+  /* 言語選択画面 */
+  #chooser { flex: 1; overflow-y: auto; padding: 22px 18px; display: flex; flex-direction: column; }
+  #chooser h2 { font-size: 20px; font-weight: 700; margin-bottom: 4px; }
+  #chooser .sub { font-size: 14px; color: var(--text2); margin-bottom: 20px; }
+  .lang-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; }
+  .lang-card { background: #fff; border: 2px solid var(--border); border-radius: 16px; padding: 22px 14px; text-align: center; cursor: pointer; transition: transform .05s; }
+  .lang-card:active { transform: scale(0.97); border-color: var(--accent); }
+  .lang-card .flag { font-size: 46px; line-height: 1; }
+  .lang-card .native { font-size: 22px; font-weight: 700; margin-top: 10px; }
+  .lang-card .jp { font-size: 13px; color: var(--text2); margin-top: 4px; }
+  .chooser-empty { flex: 1; display: flex; align-items: center; justify-content: center; text-align: center; color: var(--text2); font-size: 16px; line-height: 1.8; }
+
+  /* 表示画面 */
+  #display { flex: 1; display: none; flex-direction: column; overflow: hidden; }
+  .nowbar { background: #fff; border-bottom: 1px solid var(--border); padding: 8px 14px; display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+  .nowbar .flag { font-size: 26px; }
+  .nowbar .native { font-size: 18px; font-weight: 700; color: var(--accent); }
+  .cards { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+  .cards::-webkit-scrollbar { width: 8px; }
+  .cards::-webkit-scrollbar-thumb { background: #c2c7cf; border-radius: 4px; }
+  .card { background: #fff; border: 1px solid var(--border); border-radius: 16px; padding: 18px 20px; flex-shrink: 0; box-shadow: 0 1px 3px rgba(0,0,0,0.05); }
+  .card.latest { border-color: var(--accent); background: #f0faf3; box-shadow: 0 2px 10px rgba(21,154,78,0.15); }
+  .card .ja { font-size: 16px; color: #888; margin-bottom: 10px; line-height: 1.4; }
+  .card .tr { font-weight: 700; color: #111; line-height: 1.4; }
+  .card .speaking { display: inline-block; margin-left: 8px; color: var(--accent); font-size: 14px; }
+
+  body[data-size="m"] .card .tr { font-size: 34px; }
+  body[data-size="l"] .card .tr { font-size: 46px; }
+  body[data-size="xl"] .card .tr { font-size: 60px; }
+  body[data-size="m"] .card .ja { font-size: 15px; }
+  body[data-size="l"] .card .ja { font-size: 18px; }
+  body[data-size="xl"] .card .ja { font-size: 22px; }
+
+  .waiting { flex: 1; display: flex; align-items: center; justify-content: center; color: var(--text2); font-size: 18px; text-align: center; padding: 20px; }
+</style>
+</head>
+<body data-size="l">
+
+<header>
+  <span class="title">🎧 多言語通訳</span>
+  <span class="ws-status"><span class="ws-dot" id="wsDot"></span><span id="wsText">接続中…</span></span>
+  <div class="spacer"></div>
+  <button class="hbtn" id="ttsBtn" onclick="toggleTts()" style="display:none;">🔊 読み上げ: 入</button>
+  <button class="hbtn" id="sizeBtn" onclick="cycleSize()" style="display:none;">🔠 文字</button>
+  <button class="hbtn" id="backBtn" onclick="backToChooser()" style="display:none;">↩ 言語変更</button>
+</header>
+
+<!-- 言語選択 -->
+<div id="chooser">
+  <h2>言語をえらんでください</h2>
+  <div class="sub">Select your language / あなたの言語を選んでください</div>
+  <div class="lang-grid" id="langGrid"></div>
+  <div class="chooser-empty" id="chooserEmpty" style="display:none;">
+    講師が講習を始めるのを待っています…<br>Waiting for the instructor to start…
+  </div>
+</div>
+
+<!-- 翻訳表示 -->
+<div id="display">
+  <div class="nowbar">
+    <span class="flag" id="nowFlag"></span>
+    <span class="native" id="nowNative"></span>
+  </div>
+  <div class="cards" id="cards">
+    <div class="waiting" id="waitMsg">講師が話すと、ここに表示され、読み上げます。<br>（The translation will appear and be read aloud here.）</div>
+  </div>
+</div>
+
+<script>
+// ---- 言語コード → 読み上げ用BCP-47 ----
+const TTS_LANG = {
+  zh:'zh-CN', en:'en-US', vi:'vi-VN', tl:'fil-PH', id:'id-ID',
+  my:'my-MM', ne:'ne-NP', si:'si-LK', bn:'bn-BD', km:'km-KH',
+  ja:'ja-JP', ko:'ko-KR', th:'th-TH', pt:'pt-BR', es:'es-ES'
+};
+
+let ws = null;
+let availableLangs = [];      // [{code,name,native,flag}]
+let selectedLang = null;      // {code,name,native,flag}
+let ttsOn = true;
+let voices = [];
+const SIZES = ['m','l','xl'];
+let sizeIdx = 1;
+
+const jaById = {};            // id -> 日本語（参考表示用）
+const shownIds = [];          // 表示済みのid（新しい順）
+const MAX_CARDS = 8;
+
+// ---- 音声（voices）読み込み ----
+function loadVoices() {
+  try { voices = window.speechSynthesis ? speechSynthesis.getVoices() : []; } catch(_) { voices = []; }
+}
+if (window.speechSynthesis) {
+  loadVoices();
+  speechSynthesis.onvoiceschanged = loadVoices;
+}
+
+// ---- WebSocket接続 ----
+function connectWS() {
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const port = location.port ? ':' + location.port : '';
+  ws = new WebSocket(`${proto}//${location.hostname}${port}/ws`);
+  ws.onopen = () => {
+    setWs(true);
+    sayHello();            // 言語一覧をリクエスト
+  };
+  ws.onmessage = (e) => {
+    let d; try { d = JSON.parse(e.data); } catch(_) { return; }
+    if (!d || !d.type) return;
+    if (d.type === 'langs') { onLangs(d.langs || []); }
+    else if (d.type === 'tr') { onTr(d); }
+    else if (d.type === 'ja') { onJa(d); }
+  };
+  ws.onclose = () => { setWs(false); setTimeout(connectWS, 2500); };
+  ws.onerror = () => {};
+}
+function setWs(ok) {
+  document.getElementById('wsDot').className = 'ws-dot' + (ok ? ' connected' : '');
+  document.getElementById('wsText').textContent = ok ? '接続中' : '再接続中…';
+}
+function sayHello() {
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify({ type:'tablet_hello' }));
+  }
+}
+
+// ---- 言語一覧を受信 ----
+function onLangs(langs) {
+  availableLangs = langs;
+  renderChooser();
+  // すでに選んだ言語がまだ配信されていれば表示を維持、無くなったら選択へ戻す
+  if (selectedLang && !langs.some(l => l.code === selectedLang.code)) {
+    backToChooser();
+  }
+}
+
+function renderChooser() {
+  const grid = document.getElementById('langGrid');
+  const empty = document.getElementById('chooserEmpty');
+  if (!availableLangs.length) {
+    grid.innerHTML = '';
+    empty.style.display = 'flex';
+    return;
+  }
+  empty.style.display = 'none';
+  grid.innerHTML = availableLangs.map((l, i) =>
+    `<div class="lang-card" onclick="pickLang(${i})">
+       <div class="flag">${l.flag || '🌐'}</div>
+       <div class="native">${l.native || l.name}</div>
+       <div class="jp">${l.name}</div>
+     </div>`
+  ).join('');
+}
+
+// ---- 言語を選ぶ（タップ＝ユーザー操作で読み上げを解禁）----
+function pickLang(i) {
+  selectedLang = availableLangs[i];
+  if (!selectedLang) return;
+  unlockTts();
+  shownIds.length = 0;
+  document.getElementById('nowFlag').textContent = selectedLang.flag || '🌐';
+  document.getElementById('nowNative').textContent = selectedLang.native || selectedLang.name;
+  document.getElementById('cards').innerHTML = '<div class="waiting" id="waitMsg">講師が話すと、ここに表示され、読み上げます。<br>（The translation will appear and be read aloud here.）</div>';
+  document.getElementById('chooser').style.display = 'none';
+  document.getElementById('display').style.display = 'flex';
+  document.getElementById('ttsBtn').style.display = '';
+  document.getElementById('sizeBtn').style.display = '';
+  document.getElementById('backBtn').style.display = '';
+}
+
+function backToChooser() {
+  stopSpeak();
+  selectedLang = null;
+  document.getElementById('display').style.display = 'none';
+  document.getElementById('chooser').style.display = 'flex';
+  document.getElementById('ttsBtn').style.display = 'none';
+  document.getElementById('sizeBtn').style.display = 'none';
+  document.getElementById('backBtn').style.display = 'none';
+  renderChooser();
+}
+
+// ---- 日本語（参考）を受信 ----
+function onJa(d) {
+  if (d.action === 'delete') {
+    removeCard(d.id);
+    return;
+  }
+  if (d.id && typeof d.ja === 'string') {
+    jaById[d.id] = d.ja;
+    const el = document.querySelector(`.card[data-id="${d.id}"] .ja`);
+    if (el) el.textContent = d.ja;
+  }
+}
+
+// ---- 翻訳を受信（自分の言語だけ表示＋読み上げ）----
+function onTr(d) {
+  if (!selectedLang || d.lang !== selectedLang.code) return;
+  if (!d.text) return;
+  const wait = document.getElementById('waitMsg');
+  if (wait) wait.remove();
+
+  const existing = document.querySelector(`.card[data-id="${d.id}"]`);
+  if (existing) {
+    // 修正による上書き
+    existing.querySelector('.tr').textContent = d.text;
+  } else {
+    const cards = document.getElementById('cards');
+    document.querySelectorAll('.card.latest').forEach(c => c.classList.remove('latest'));
+    const div = document.createElement('div');
+    div.className = 'card latest';
+    div.setAttribute('data-id', d.id);
+    div.innerHTML = `<div class="ja">${jaById[d.id] || ''}</div><div class="tr">${escapeHtml(d.text)}</div>`;
+    cards.insertBefore(div, cards.firstChild);
+    shownIds.unshift(d.id);
+    while (shownIds.length > MAX_CARDS) {
+      const old = shownIds.pop();
+      removeCard(old);
+    }
+  }
+  // 読み上げ
+  speak(d.text);
+}
+
+function removeCard(id) {
+  const c = document.querySelector(`.card[data-id="${id}"]`);
+  if (c) c.remove();
+  const idx = shownIds.indexOf(id);
+  if (idx >= 0) shownIds.splice(idx, 1);
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+// ---- 読み上げ（queueで順番に） ----
+let speakQueue = [];
+let speaking = false;
+
+function pickVoice(bcp47) {
+  if (!voices || !voices.length) return null;
+  const base = bcp47.split('-')[0].toLowerCase();
+  // 完全一致 → 言語ベース一致
+  return voices.find(v => v.lang && v.lang.toLowerCase() === bcp47.toLowerCase())
+      || voices.find(v => v.lang && v.lang.toLowerCase().startsWith(base))
+      || null;
+}
+
+function speak(text) {
+  if (!ttsOn || !window.speechSynthesis || !selectedLang) return;
+  speakQueue.push(text);
+  if (!speaking) runQueue();
+}
+function runQueue() {
+  if (!speakQueue.length) { speaking = false; return; }
+  speaking = true;
+  const text = speakQueue.shift();
+  try {
+    const u = new SpeechSynthesisUtterance(text);
+    const bcp = TTS_LANG[selectedLang.code] || '';
+    if (bcp) u.lang = bcp;
+    const v = bcp ? pickVoice(bcp) : null;
+    if (v) u.voice = v;
+    u.rate = 1.0; u.pitch = 1.0;
+    u.onend = () => { runQueue(); };
+    u.onerror = () => { runQueue(); };
+    speechSynthesis.speak(u);
+  } catch(_) { speaking = false; }
+}
+function stopSpeak() {
+  speakQueue = []; speaking = false;
+  try { if (window.speechSynthesis) speechSynthesis.cancel(); } catch(_) {}
+}
+// 端末の音声出力をユーザー操作時に解禁（モバイル対策）
+function unlockTts() {
+  if (!window.speechSynthesis) return;
+  try {
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(' ');
+    u.volume = 0; speechSynthesis.speak(u);
+  } catch(_) {}
+}
+
+function toggleTts() {
+  ttsOn = !ttsOn;
+  const b = document.getElementById('ttsBtn');
+  if (ttsOn) { b.textContent = '🔊 読み上げ: 入'; b.classList.add('on'); }
+  else { b.textContent = '🔇 読み上げ: 切'; b.classList.remove('on'); stopSpeak(); }
+}
+
+function cycleSize() {
+  sizeIdx = (sizeIdx + 1) % SIZES.length;
+  document.body.setAttribute('data-size', SIZES[sizeIdx]);
+}
+
+// 初期化
+document.getElementById('ttsBtn').classList.add('on');
+connectWS();
+// 接続直後に一覧が来ないことがあるので数回リクエスト
+let helloTries = 0;
+const helloTimer = setInterval(() => {
+  if (availableLangs.length || helloTries > 10) { clearInterval(helloTimer); return; }
+  helloTries++; sayHello();
+}, 1500);
+</script>
+</body>
+</html>

@@ -193,9 +193,28 @@ async def api_handler(request):
             print('Stream error:', e)
         return response
     else:
-        with urllib.request.urlopen(req) as res:
-            result = res.read()
+        # 非ストリーミング：aiohttpで非同期取得（音声モードの言語ごと並列翻訳が本当に同時に走る）
+        try:
+            timeout = aiohttp.ClientTimeout(total=60)
+            async with aiohttp.ClientSession(timeout=timeout) as session:
+                async with session.post(
+                    'https://api.anthropic.com/v1/messages',
+                    data=json.dumps(data).encode(),
+                    headers={
+                        'Content-Type': 'application/json',
+                        'x-api-key': api_key,
+                        'anthropic-version': '2023-06-01',
+                    },
+                ) as res:
+                    result = await res.read()
+                    status = res.status
+        except Exception as e:
+            print('API error:', e)
+            return web.Response(status=502,
+                body=json.dumps({'error': str(e)}).encode(),
+                headers={'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*'})
         return web.Response(
+            status=status,
             body=result,
             headers={
                 'Content-Type': 'application/json',

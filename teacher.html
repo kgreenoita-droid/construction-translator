@@ -28,6 +28,8 @@
   .api-input::placeholder { color: #aab; }
   .btn-mini { background: #f0f2f5; border: 1px solid var(--border); color: #555; border-radius: 6px; padding: 5px 10px; font-size: 11px; cursor: pointer; font-family: inherit; }
   .btn-mini:hover { border-color: var(--accent); color: var(--accent); }
+  .btn-mini.mode-on { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 700; }
+  .btn-mini.mode-on:hover { color: #fff; opacity: .9; }
 
   .lang-chip { display: flex; align-items: center; gap: 4px; background: #fff; border: 1px solid var(--border); border-radius: 16px; padding: 3px 8px; cursor: pointer; user-select: none; font-size: 12px; color: #555; white-space: nowrap; }
   .lang-chip.selected { border-color: var(--accent); color: var(--accent); background: rgba(21,154,78,0.12); font-weight: 700; }
@@ -287,7 +289,9 @@
   <div class="toprow">
     <span class="top-cat" id="topCat"></span>
     <div class="top-langs" id="topLangs"></div>
-    <button class="btn-mini" onclick="copyAudienceUrl()" title="受講者用ページのアドレスをコピー">🔗 受講者用アドレスをコピー</button>
+    <button class="btn-mini" id="modeBtn" onclick="toggleVoiceMode()" title="文字表示モード／音声モードの切替">🔊 音声モードにする</button>
+    <button class="btn-mini" id="copyBtn" onclick="copyAudienceUrl()" title="受講者用ページのアドレスをコピー">🔗 受講者用アドレスをコピー</button>
+    <button class="btn-mini" id="addLangBtn" onclick="voiceAddLang()" title="配信する言語を追加" style="display:none;">＋ 言語追加</button>
     <span class="status-chip ready" id="statusChip" style="margin-left:auto;">待機中</span>
     <button class="btn-mini" id="fsBtn" onclick="toggleFsMain()" title="全画面表示">⛶ 全画面</button>
     <button class="btn-end" onclick="endSession()">■ 翻訳終了</button>
@@ -363,6 +367,7 @@ let serverConfig = { anthropic:false, passphrase_required:false };
 let selectedLangs = new Set(JSON.parse(localStorage.getItem('teacher_langs') || '["id","tl","ne"]'));
 let selectedCategory = localStorage.getItem('teacher_cat') || 'tamakake';
 let model = localStorage.getItem('teacher_model') || 'haiku';
+let voiceMode = localStorage.getItem('teacher_voicemode') === '1';  // 音声モード（タブレット配信＋読み上げ）
 let autoDelay = parseFloat(localStorage.getItem('teacher_delay') || '0.1');
 // 講習種別ごとの辞書・用語集（サーバーから読み込み）
 let catDict = {};     // { categoryId: [ {wrong,correct}, ... ] }
@@ -387,9 +392,83 @@ function connectWS() {
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
   const port = location.port ? ':' + location.port : '';
   ws = new WebSocket(`${proto}//${location.hostname}${port}/ws`);
-  ws.onopen = () => { console.log('受講者配信WS接続'); };
+  ws.onopen = () => { console.log('受講者配信WS接続'); if (voiceMode) broadcastLangs(); };
+  ws.onmessage = (e) => {
+    try {
+      const d = JSON.parse(e.data);
+      // タブレットが接続してきたら、配信中の言語一覧を返す
+      if (d && d.type === 'tablet_hello') { broadcastLangs(); }
+    } catch(_) {}
+  };
   ws.onclose = () => { setTimeout(connectWS, 3000); };
   ws.onerror = () => {};
+}
+
+// 配信中の言語一覧をタブレットへ通知
+function broadcastLangs() {
+  if (!ws || ws.readyState !== WebSocket.OPEN) return;
+  const langs = LANGUAGES.filter(l => selectedLangs.has(l.code))
+    .map(l => ({ code:l.code, name:l.name, native:l.native, flag:l.flag }));
+  ws.send(JSON.stringify({ type:'langs', langs, cat: selectedCategory }));
+}
+
+// 1言語ぶんの翻訳結果をタブレットへ配信
+function sendTr(id, code, text) {
+  if (!ws || ws.readyState !== WebSocket.OPEN) return;
+  ws.send(JSON.stringify({ type:'tr', id, lang: code, text }));
+}
+
+// 1言語を翻訳して文字列を返す（音声モードの並列翻訳用・非ストリーミング）
+async function translateOne(text, lang) {
+  const ctxText = (catContext[selectedCategory] || '').slice(0, 2000);
+  const ctxHint = CATEGORY_CONTEXT[selectedCategory] || '';
+  const catName = CATEGORIES.find(c=>c.id===selectedCategory)?.label || '';
+  const ctxNote = ctxText ? `\n\n【参考用語集】\n${ctxText}` : '';
+  const taiyakuNote = taiyakuHint(text, [lang]);
+  const prompt = `建設業技能講習の専門翻訳者として翻訳してください。
+講習: ${catName} / 用語分野: ${ctxHint}${ctxNote}${taiyakuNote}
+
+日本語:「${text}」
+
+上記を「${lang.name}（${lang.native}）」だけに翻訳し、訳文のみを返してください。前置き・説明・引用符は不要です。必ず${lang.name}の正しい文字で書き、ハングル（韓国語）など指定外の言語・文字を絶対に混ぜないでください。`;
+  const res = await fetch(apiUrl('/api'), {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({
+      api_key: (useServerKey ? '' : apiKey),
+      passphrase: passphrase,
+      model: MODEL_IDS[model],
+      max_tokens: 500,
+      stream: false,
+      messages: [{ role:'user', content: prompt }]
+    })
+  });
+  const data = await res.json();
+  let out = '';
+  if (data && Array.isArray(data.content)) out = data.content.map(b => b.text || '').join('');
+  else if (typeof data?.text === 'string') out = data.text;
+  return out.trim();
+}
+
+// 音声モード：選択言語を並列翻訳して、各タブレットへ配信（講師画面にも表示）
+function voiceTranslateBroadcast(entry) {
+  const langs = LANGUAGES.filter(l => selectedLangs.has(l.code));
+  if (!langs.length) { entry.loading = false; renderHistory(); return; }
+  const text = applyDict(entry.ja);
+  let remaining = langs.length;
+  langs.forEach(lang => {
+    translateOne(text, lang).then(tr => {
+      if (tr) {
+        entry.translations[lang.code] = tr;   // 講師の手元確認用に表示
+        sendTr(entry.id, lang.code, tr);       // タブレットへ配信
+        renderHistory();
+      }
+    }).catch(err => {
+      console.error('翻訳エラー(' + lang.code + '):', err);
+    }).finally(() => {
+      remaining--;
+      if (remaining <= 0) { entry.loading = false; renderHistory(); }
+    });
+  });
 }
 
 
@@ -549,6 +628,8 @@ function startSession() {
   document.getElementById('mainScreen').style.display = 'flex';
   document.getElementById('settingsPanel').style.display = 'none';
   updateTopBar();
+  updateModeUI();
+  if (voiceMode) broadcastLangs();
   setTimeout(()=>{ const i=document.getElementById('jaInput'); if(i) i.focus(); }, 50);
 }
 
@@ -575,13 +656,59 @@ document.addEventListener('fullscreenchange', () => {
   if (b) b.textContent = document.fullscreenElement ? '⛶ 解除' : '⛶ 全画面';
 });
 
-// 受講者用ページのアドレスをコピー
+// 受講者用ページのアドレスをコピー（モードで宛先が変わる）
 function copyAudienceUrl() {
-  const url = location.origin + '/screen.html';
+  const page = voiceMode ? '/tablet.html' : '/screen.html';
+  const url = location.origin + page;
   navigator.clipboard.writeText(url).then(() => {
     setStatus('ready', 'アドレスをコピーしました');
     setTimeout(()=>setStatus('ready','待機中'), 2000);
   }).catch(() => { prompt('このアドレスをコピーしてください：', url); });
+}
+
+// 文字モード⇔音声モードの切替
+function toggleVoiceMode() {
+  voiceMode = !voiceMode;
+  localStorage.setItem('teacher_voicemode', voiceMode ? '1' : '0');
+  updateModeUI();
+  if (voiceMode) {
+    // タブレットへ現在の配信言語を通知
+    broadcastLangs();
+    setStatus('ready', '音声モード：各タブレットへ配信します');
+    setTimeout(()=>setStatus('ready','待機中'), 2500);
+  } else {
+    setStatus('ready', '文字モード：大画面に表示します');
+    setTimeout(()=>setStatus('ready','待機中'), 2500);
+  }
+}
+
+// モードに応じて上部バーの見た目を切替
+function updateModeUI() {
+  const mb = document.getElementById('modeBtn');
+  const cb = document.getElementById('copyBtn');
+  const ab = document.getElementById('addLangBtn');
+  if (!mb || !cb) return;
+  if (voiceMode) {
+    mb.textContent = '📝 文字モードにする';
+    mb.classList.add('mode-on');
+    cb.textContent = '🔗 タブレット用アドレスをコピー';
+    if (ab) ab.style.display = '';
+  } else {
+    mb.textContent = '🔊 音声モードにする';
+    mb.classList.remove('mode-on');
+    cb.textContent = '🔗 受講者用アドレスをコピー';
+    if (ab) ab.style.display = 'none';
+  }
+}
+
+// 音声モードで配信言語を追加（設定パネルの言語欄を開く）
+function voiceAddLang() {
+  const p = document.getElementById('settingsPanel');
+  if (p) p.style.display = 'block';
+  const el = document.getElementById('langChips');
+  if (el) { el.scrollIntoView({ behavior:'smooth', block:'center' }); }
+  setStatus('ready', '追加したい言語にチェックを入れてください（上限なし）');
+  setTimeout(()=>setStatus('ready','待機中'), 3000);
 }
 
 // 言語チップ
@@ -626,11 +753,13 @@ function removeLanguage(code) {
 }
 function toggleLang(code, checked) {
   if (checked) {
-    if (selectedLangs.size >= 3) { const first=[...selectedLangs][0]; selectedLangs.delete(first); }
+    // 文字モードは最大3言語（大画面の見やすさ）。音声モードは上限なし。
+    if (!voiceMode && selectedLangs.size >= 3) { const first=[...selectedLangs][0]; selectedLangs.delete(first); }
     selectedLangs.add(code);
   } else selectedLangs.delete(code);
   localStorage.setItem('teacher_langs', JSON.stringify([...selectedLangs]));
   renderLangChips(); renderSetupLangs(); updateTopBar();
+  if (voiceMode) broadcastLangs();  // タブレットの選択肢を更新
   const sm = document.getElementById('setupMsg'); if (sm) sm.textContent = '';
 }
 
@@ -719,6 +848,14 @@ async function doTranslate() {
   renderHistory();
   sendJa('add', entry.id, text); // 受講者ページへ日本語を配信（並列翻訳）
   logTranscript(text); // 文字起こしを蓄積
+
+  // 音声モード：言語ごとに並列翻訳してタブレットへ配信（大画面は使わない）
+  if (voiceMode) {
+    voiceTranslateBroadcast(entry);
+    isTranslating = false;
+    setStatus('ready', '待機中');
+    return;
+  }
 
   const ctxText = (catContext[selectedCategory] || '').slice(0, 2000);
   const ctxHint = CATEGORY_CONTEXT[selectedCategory] || '';
@@ -932,6 +1069,13 @@ async function retranslate(item) {
   const langs = LANGUAGES.filter(l => selectedLangs.has(l.code));
   if (!langs.length) { item.loading = false; renderHistory(); return; }
   if (!apiKey && !useServerKey) { item.loading = false; renderHistory(); return; }
+
+  // 音声モード：修正後も言語ごと並列で再翻訳し、タブレットへ配信（同じidで上書き）
+  if (voiceMode) {
+    item.translations = {};
+    voiceTranslateBroadcast(item);
+    return;
+  }
 
   const text = applyDict(item.ja);
   const ctxText = (catContext[selectedCategory] || '').slice(0, 2000);
