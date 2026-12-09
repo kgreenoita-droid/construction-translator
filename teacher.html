@@ -807,12 +807,25 @@ function selectCat(id) {
 function renderCatManage() {
   const el = document.getElementById('catManageList');
   if (!el) return;
-  el.innerHTML = CATEGORIES.map(c => `
+  el.innerHTML = CATEGORIES.map((c, i) => `
     <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px;">
-      <input class="dict-input" style="flex:1;min-width:160px;" value="${(c.label||'').replace(/"/g,'&quot;')}" onchange="renameCategory('${c.id}', this.value)">
-      <span class="bar-label" style="width:64px;color:var(--text2);">${c.group||''}</span>
+      <span style="display:flex;flex-direction:column;gap:2px;">
+        <button class="btn-mini" style="padding:1px 7px;line-height:1.1;" onclick="moveCategory('${c.id}',-1)" ${i===0?'disabled style=\"padding:1px 7px;line-height:1.1;opacity:.3;\"':''} title="上へ">▲</button>
+        <button class="btn-mini" style="padding:1px 7px;line-height:1.1;" onclick="moveCategory('${c.id}',1)" ${i===CATEGORIES.length-1?'disabled style=\"padding:1px 7px;line-height:1.1;opacity:.3;\"':''} title="下へ">▼</button>
+      </span>
+      <input class="dict-input" style="flex:1;min-width:150px;" value="${(c.label||'').replace(/"/g,'&quot;')}" onchange="renameCategory('${c.id}', this.value)">
+      <span class="bar-label" style="width:58px;color:var(--text2);">${c.group||''}</span>
       <button class="btn-mini" style="color:var(--danger);border-color:var(--danger);" onclick="deleteCategory('${c.id}')">削除</button>
     </div>`).join('');
+}
+// 講習の並び順を入れ替え（dir=-1で上、1で下）
+function moveCategory(id, dir) {
+  const i = CATEGORIES.findIndex(c => c.id === id);
+  const j = i + dir;
+  if (i < 0 || j < 0 || j >= CATEGORIES.length) return;
+  const tmp = CATEGORIES[i]; CATEGORIES[i] = CATEGORIES[j]; CATEGORIES[j] = tmp;
+  saveCats();
+  renderCatManage(); renderCats();
 }
 function addCategory() {
   const label = (document.getElementById('newCatLabel').value || '').trim();
