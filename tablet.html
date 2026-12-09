@@ -104,6 +104,7 @@
   <span class="ws-status"><span class="ws-dot" id="wsDot"></span><span id="wsText">接続中…</span></span>
   <div class="spacer"></div>
   <button class="hbtn" id="codeBtn" onclick="changeCode()" style="display:none;" title="講習コードを入れ直す">📟 コード</button>
+  <button class="hbtn" id="fsBtn" onclick="toggleFs()" style="display:none;">⛶ 全画面</button>
   <button class="hbtn" id="backBtn" onclick="backToChooser()" style="display:none;">🌐 Language</button>
 </header>
 
@@ -283,19 +284,39 @@ function pickLang(i) {
 
   document.getElementById('chooser').style.display = 'none';
   document.getElementById('display').style.display = 'flex';
-  document.getElementById('codeBtn').style.display = 'none';   // 表示中は Language だけ
+  document.getElementById('codeBtn').style.display = 'none';   // 表示中は Language と全画面だけ
   document.getElementById('backBtn').style.display = '';
-  goFullscreen();   // 言語を選んだらすぐ全画面
+  document.getElementById('fsBtn').style.display = '';
+  goFullscreen();   // 言語を選んだらすぐ全画面（端末が許可すれば）
 }
 
-// 全画面（タブレット操作＝ユーザー操作なので許可される）
+// 全画面（タブレット操作＝ユーザー操作なので許可される。requestFullscreenはPromiseを返すので失敗は握りつぶす）
 function goFullscreen() {
   const el = document.documentElement;
-  try { if (!document.fullscreenElement && el.requestFullscreen) el.requestFullscreen(); } catch(_) {}
+  try {
+    const fn = el.requestFullscreen || el.webkitRequestFullscreen || el.mozRequestFullScreen || el.msRequestFullscreen;
+    if (!isFs() && fn) { const p = fn.call(el); if (p && p.catch) p.catch(()=>{}); }
+  } catch(_) {}
+  updateFsBtn();
 }
 function exitFullscreen() {
-  try { if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen(); } catch(_) {}
+  try {
+    const fn = document.exitFullscreen || document.webkitExitFullscreen || document.mozCancelFullScreen || document.msExitFullscreen;
+    if (isFs() && fn) { const p = fn.call(document); if (p && p.catch) p.catch(()=>{}); }
+  } catch(_) {}
+  updateFsBtn();
 }
+function isFs() {
+  return !!(document.fullscreenElement || document.webkitFullscreenElement || document.mozFullScreenElement || document.msFullscreenElement);
+}
+function toggleFs() { if (isFs()) exitFullscreen(); else goFullscreen(); }
+function updateFsBtn() {
+  const b = document.getElementById('fsBtn');
+  if (!b) return;
+  b.textContent = isFs() ? '✕ 全画面を終わる' : '⛶ 全画面にする';
+}
+document.addEventListener('fullscreenchange', updateFsBtn);
+document.addEventListener('webkitfullscreenchange', updateFsBtn);
 
 function backToChooser() {
   stopSpeak();
@@ -305,6 +326,7 @@ function backToChooser() {
   document.getElementById('display').style.display = 'none';
   document.getElementById('chooser').style.display = 'flex';
   document.getElementById('backBtn').style.display = 'none';
+  document.getElementById('fsBtn').style.display = 'none';
   document.getElementById('codeBtn').style.display = '';   // 選択画面ではコード変更を出す
   renderChooser();
 }
@@ -336,6 +358,7 @@ function changeCode() {
   document.getElementById('codeScreen').style.display = 'flex';
   document.getElementById('codeBtn').style.display = 'none';
   document.getElementById('backBtn').style.display = 'none';
+  document.getElementById('fsBtn').style.display = 'none';
   const inp = document.getElementById('codeInput'); if (inp) { inp.focus(); }
 }
 
