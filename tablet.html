@@ -2,7 +2,13 @@
 <html lang="ja">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<!-- 「ホーム画面に追加」で本当の全画面（ブラウザのバーなし）になる設定 -->
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="通訳">
+<link rel="manifest" href='data:application/manifest+json,{"name":"多言語通訳","short_name":"通訳","display":"fullscreen","background_color":"#0f1a14","theme_color":"#159a4e","start_url":"."}'>
 <title>受講者タブレット - 多言語通訳システム</title>
 <style>
   :root {
@@ -11,8 +17,13 @@
     --accent: #159a4e; --success: #1a9e4b;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
-  html, body { height: 100%; }
+  html, body { height: 100vh; height: 100dvh; }
   body { font-family: 'Noto Sans JP','Noto Sans',sans-serif; background: var(--bg); color: var(--text); display: flex; flex-direction: column; overflow: hidden; }
+  /* iPhoneなどで実全画面が使えない時の「疑似全画面」：ヘッダーを隠して画面いっぱいに */
+  body.pseudo-fs header { display: none; }
+  #fsFloat { display: none; position: fixed; top: calc(env(safe-area-inset-top, 0px) + 8px); right: 8px; z-index: 99999; gap: 8px; }
+  body.pseudo-fs #fsFloat { display: flex; }
+  #fsFloat .hbtn { background: rgba(15,26,20,.82); color: #fff; border-color: rgba(255,255,255,.3); box-shadow: 0 2px 8px rgba(0,0,0,.3); }
 
   header { background: #fff; border-bottom: 2px solid var(--accent); padding: 8px 14px; display: flex; align-items: center; gap: 10px; flex-shrink: 0; box-shadow: 0 1px 3px rgba(0,0,0,0.06); }
   header .title { font-size: 14px; font-weight: 700; color: var(--accent); }
@@ -99,12 +110,18 @@
 </head>
 <body data-size="l">
 
+<!-- 疑似全画面のときだけ出る浮動ボタン（ヘッダーが隠れるため） -->
+<div id="fsFloat">
+  <button class="hbtn" onclick="backToChooser()">🌐 Language</button>
+  <button class="hbtn" onclick="exitFullscreen()">✕ Exit</button>
+</div>
+
 <header>
   <span class="title">🎧 多言語通訳</span>
   <span class="ws-status"><span class="ws-dot" id="wsDot"></span><span id="wsText">接続中…</span></span>
   <div class="spacer"></div>
   <button class="hbtn" id="codeBtn" onclick="changeCode()" style="display:none;" title="講習コードを入れ直す">📟 コード</button>
-  <button class="hbtn" id="fsBtn" onclick="toggleFs()" style="display:none;">⛶ 全画面</button>
+  <button class="hbtn" id="fsBtn" onclick="toggleFs()" style="display:none;">⛶ Full screen</button>
   <button class="hbtn" id="backBtn" onclick="backToChooser()" style="display:none;">🌐 Language</button>
 </header>
 
@@ -290,30 +307,38 @@ function pickLang(i) {
   goFullscreen();   // 言語を選んだらすぐ全画面（端末が許可すれば）
 }
 
-// 全画面（タブレット操作＝ユーザー操作なので許可される。requestFullscreenはPromiseを返すので失敗は握りつぶす）
-function goFullscreen() {
+// 実全画面API（Android・PC）が使えるか。iPhone/iPad Safariは要素の全画面に非対応なのでfalse。
+function fsApiAvailable() {
   const el = document.documentElement;
-  try {
-    const fn = el.requestFullscreen || el.webkitRequestFullscreen || el.mozRequestFullScreen || el.msRequestFullscreen;
-    if (!isFs() && fn) { const p = fn.call(el); if (p && p.catch) p.catch(()=>{}); }
-  } catch(_) {}
+  return !!(document.fullscreenEnabled && el.requestFullscreen);
+}
+function isRealFs() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
+function isPseudoFs() { return document.body.classList.contains('pseudo-fs'); }
+function isFs() { return isRealFs() || isPseudoFs(); }
+
+function goFullscreen() {
+  if (fsApiAvailable()) {
+    const el = document.documentElement;
+    try { const p = el.requestFullscreen(); if (p && p.catch) p.catch(() => enterPseudo()); }
+    catch(_) { enterPseudo(); }
+  } else {
+    enterPseudo();   // iPhoneなど：疑似全画面（ヘッダーを隠して画面いっぱい）
+  }
   updateFsBtn();
 }
 function exitFullscreen() {
-  try {
-    const fn = document.exitFullscreen || document.webkitExitFullscreen || document.mozCancelFullScreen || document.msExitFullscreen;
-    if (isFs() && fn) { const p = fn.call(document); if (p && p.catch) p.catch(()=>{}); }
-  } catch(_) {}
+  if (isRealFs()) {
+    try { const fn = document.exitFullscreen || document.webkitExitFullscreen; if (fn) { const p = fn.call(document); if (p && p.catch) p.catch(()=>{}); } } catch(_) {}
+  }
+  exitPseudo();
   updateFsBtn();
 }
-function isFs() {
-  return !!(document.fullscreenElement || document.webkitFullscreenElement || document.mozFullScreenElement || document.msFullscreenElement);
-}
+function enterPseudo() { document.body.classList.add('pseudo-fs'); setTimeout(()=>window.scrollTo(0,1), 50); updateFsBtn(); }
+function exitPseudo() { document.body.classList.remove('pseudo-fs'); updateFsBtn(); }
 function toggleFs() { if (isFs()) exitFullscreen(); else goFullscreen(); }
 function updateFsBtn() {
   const b = document.getElementById('fsBtn');
-  if (!b) return;
-  b.textContent = isFs() ? '✕ 全画面を終わる' : '⛶ 全画面にする';
+  if (b) b.textContent = isFs() ? '✕ Exit full screen' : '⛶ Full screen';
 }
 document.addEventListener('fullscreenchange', updateFsBtn);
 document.addEventListener('webkitfullscreenchange', updateFsBtn);
